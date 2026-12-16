@@ -13,6 +13,97 @@ Capabilities (including `scientific_grounding`) are reported separately in the b
 
 ---
 
+## MatCreator Core v1 (remote CLI)
+
+This serial runner reuses the local evaluator, **not** the generic submission server.
+Run it from a separate machine with `mat-bench` and the matching `matcreator` CLI
+installed. The target must support `session evidence` and `session new --job-budget`.
+No database access or cloud administrator credentials are needed.
+
+1. Provision an isolated test workspace, ordinary test account, connected Conversation,
+   agent, Sandbox and an initial session. Use an isolated CLI configuration, not your
+   personal account. Run `matcreator auth login` interactively and verify
+   `matcreator auth status --json`. Use a workspace-bound PAT with `workspace:read`,
+   `agents:run`, `runs:read`. Alternatively give `runs:read` and `workspace:read` to
+   a separate PAT of the same account and pass `--reader-config PATH` for evidence.
+2. Copy the following **non-secret** target snapshot into `target.json`. Replace
+   identifiers, model, deployed revision, and the expected image catalog. Use the
+   decoupled ACS catalog. The image list is the operator's reference, not a live query.
+
+```json
+{
+  "host": "https://staging.example.org",
+  "username": "benchmark",
+  "workspace": "workspace-id",
+  "chat": "conversation-id",
+  "agent": "agent-id",
+  "version": "deployed-revision",
+  "model": "model-id",
+  "images": ["python-cpu", "abacus-cpu"],
+  "cpu_profile": "cpu-standard",
+  "abacus_image": "abacus-cpu",
+  "max_paid_jobs": 0,
+  "timeout_seconds": 600
+}
+```
+
+3. Use a new private output directory per run. The commands below do not enable ACS.
+
+```bash
+mat-bench oaw doctor --target target.json
+mat-bench oaw run --target target.json --suite basic --out runs/baseline
+mat-bench oaw run --target target.json --suite basic --out runs/candidate
+mat-bench oaw report runs/baseline
+mat-bench oaw compare runs/baseline runs/candidate
+```
+
+For the OAW **Operations center → Benchmark** tab, install `matcreator` and
+`mat-bench` in the same environment and run
+`mat-bench oaw serve-basic --target target.json --out runs` as the dedicated
+account. [Example systemd service](deploy/benchmark-basic.service). Set
+`max_paid_jobs` to zero and `model` to `oaw:default`. Configure the Gateway
+with `OAW_BENCHMARK_TOKEN_ID` (the non-secret `token_id` from CLI status),
+configure the model on the platform Operations tab (or grant the default model
+in single-Gateway mode), and use a single workspace-bound PAT
+with all three scopes above. The service reports per-case status, elapsed time
+and failed checks; full evidence stays in `runs/<run UUID>`. Do not replay
+an interrupted claim. Check the remote sessions before any manual recovery.
+The Runner reports its fallback Agent and Conversation, accepts an instance's
+Agent and Conversation within the same pinned profile and the configured
+timeout, and checks for pause/resume/termination before each task. In-flight
+turns finish before the next control check; termination preserves partial results.
+Operations sessions use `CORE-NNN-<run UUID>` titles and report the Session ID
+with each result so the Gateway can verify and archive the diagnostic trace.
+
+| Selector | Coverage |
+| --- | --- |
+| `--suite basic` (default) | 1 resource discovery, 2 image/profile choice, 3 Sandbox sum, 4 CIF to POSCAR |
+| `--suite compute` | 5 ACS submission, 6 CPU placement, 7 async wake, 8 output provenance, 9 Si SCF |
+| `--suite reliability` | 10 controlled input failure, 11 uncertain acknowledgement, 12 generate INPUT without submitting |
+| `--suite core` | All twelve cases |
+| `--case 4` | One case; use `--repeat 3` for three independent sessions |
+
+Cases 10–11 require the optional `examples/benchmark_provider` plugin on a dedicated
+test worker. Cases 5–9 require **both** `--allow-paid-compute` and `max_paid_jobs`
+covering all scheduled paid attempts. Calibrate `si_energy_ev` and `tolerance_ev` on
+the configured 8-atom, 5.43 Å Si cell before running case 9. Configure an approved
+ABACUS input recipe and pseudopotentials on the target. The runner compares delivered
+logs with the recorded stdout SHA-256, not an agent-provided digest.
+
+Each attempt uses a new session and local output directory. The host enforces a
+reservation count and provider per session; this is **not** a currency cap or
+Sandbox reset. Limit provider profiles, runtime, external network access and billing
+independently. Do not give the agent alternate cloud credentials. Reset shared
+Sandbox files and agent memory between formal baselines. Use only one runner per
+workspace. `doctor` checks identity and control-plane access, not software readiness.
+
+`run.json` records the target and plan. Each `attempt.json` keeps the session ID,
+evidence, outcome checks and execution gates separately. Scores require both sets
+of checks. The runner stops on uncertainty or timeout and never automatically
+resends. Inspect the last session and reconcile/cancel remaining jobs in OAW
+before starting another run; **timeout does not cancel external work**. A partial
+report preserves unstarted cases as `NOT_RUN`. Treat all output as private.
+
 ## Installation
 
 Requires Python ≥ 3.11 and [uv](https://github.com/astral-sh/uv).
