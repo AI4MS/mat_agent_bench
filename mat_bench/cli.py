@@ -766,6 +766,8 @@ def main() -> None:
     _add_questions_parser(subparsers)
     _add_grade_parser(subparsers)
     _add_report_parser(subparsers)
+    from .oaw import add_parser
+    add_parser(subparsers)
 
     args = parser.parse_args()
     if not args.command or (args.command == 'questions' and not args.questions_command):
