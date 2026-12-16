@@ -5,7 +5,7 @@ from subprocess import CompletedProcess
 
 import pytest
 
-from mat_bench.oaw import Client, attempt, ready, report, save
+from mat_bench.oaw import Client, attempt, ready, report, run_cases, save
 from mat_bench.oaw_core import Target, score
 
 
@@ -20,6 +20,25 @@ def evidence():
     return dict(schema_version=1, session_id='s', conversation_id='c', jobs=[], runs=[
         dict(run_id='r', agent_id='a', parent_run_id=None, status='succeeded',
              tool_calls_truncated=False, tool_calls=[])])
+
+
+def test_terminate_between_cases_keeps_first_result(target, tmp_path, monkeypatch):
+    client = Client(target, None)
+    monkeypatch.setattr(client, 'doctor', lambda: None)
+    seen = []
+
+    def complete(client, case, folder):
+        seen.append(case)
+        folder.mkdir()
+        result = dict(status='PASS', execution={})
+        save(folder / 'attempt.json', result)
+        return result
+
+    monkeypatch.setattr('mat_bench.oaw.attempt', complete)
+    decisions = iter([True, False])
+    summary = run_cases(client, tmp_path / 'run', [1, 2, 3, 4], 1, proceed=lambda: next(decisions))
+    assert seen == [1]
+    assert summary['passed'] == 1 and summary['cases']['CORE-002'] == ['NOT_RUN']
 
 
 def test_cli_uses_only_new_agent_attachments(target, tmp_path, monkeypatch):

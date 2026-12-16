@@ -63,10 +63,14 @@ For the OAW **Operations center → Benchmark** tab, install `matcreator` and
 account. [Example systemd service](deploy/benchmark-basic.service). Set
 `max_paid_jobs` to zero and `model` to `oaw:default`. Configure the Gateway
 with `OAW_BENCHMARK_TOKEN_ID` (the non-secret `token_id` from CLI status),
-grant the default model to the workspace, and use a single workspace-bound PAT
+configure the model on the platform Operations tab (or grant the default model
+in single-Gateway mode), and use a single workspace-bound PAT
 with all three scopes above. The service reports per-case status, elapsed time
 and failed checks; full evidence stays in `runs/<run UUID>`. Do not replay
 an interrupted claim. Check the remote sessions before any manual recovery.
+The Runner reports the pinned Agent and Conversation, accepts the configured
+timeout, and checks for pause/resume/termination before each task. In-flight
+turns finish before the next control check; termination preserves partial results.
 
 | Selector | Coverage |
 | --- | --- |

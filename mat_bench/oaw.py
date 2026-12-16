@@ -222,12 +222,22 @@ def serve_basic(client: Client, root: Path):
             return response.json()
 
         while True:
-            claimed = send(action='claim')['id']
-            if not claimed:
+            claimed = send(action='claim', agent=t.agent, chat=t.chat)
+            if not claimed['id']:
                 time.sleep(5)
                 continue
-            rid = str(UUID(claimed))
+            rid = str(UUID(claimed['id']))
             results = []
+
+            def proceed():
+                while True:
+                    status = send(action='next', id=rid)['status']
+                    if status == 'paused':
+                        time.sleep(3)
+                    elif status in ('running', 'terminated'):
+                        return status == 'running'
+                    else:
+                        raise RemoteError('Unexpected run control state')
 
             def progress(state, stopped):
                 failed = [key for group in ('execution', 'outcome') for key, ok in state.get(group, {}).items()
@@ -237,7 +247,8 @@ def serve_basic(client: Client, root: Path):
                 send(action='error' if stopped else 'progress', id=rid, results=results)
 
             try:
-                run_cases(client, root / rid, list(SUITES['basic']), 1, progress)
+                active = Client(t.model_copy(update={'timeout_seconds': claimed['timeout']}), client.reader)
+                run_cases(active, root / rid, list(SUITES['basic']), 1, progress, proceed)
             except (RemoteError, ValueError, OSError, subprocess.TimeoutExpired):
                 send(action='error', id=rid, results=results)
                 raise
@@ -275,13 +286,15 @@ def main(args):
         raise SystemExit(1)
 
 
-def run_cases(client, folder, cases, repeat, progress=None):
+def run_cases(client, folder, cases, repeat, progress=None, proceed=None):
     client.doctor()
     folder.mkdir(parents=True, exist_ok=False, mode=0o700)
     save(folder / 'run.json', {'suite_version': 1, 'cases': cases, 'repeat': repeat,
                                'target': client.target.model_dump()})
     for i in range(repeat):
         for case in cases:
+            if proceed and not proceed():
+                return report(folder)
             state = attempt(client, case, folder / f'{case:03}-{i}')
             print(f"CORE-{case:03} #{i + 1} {state['status']}", flush=True)
             stopped = (state['status'] not in ('PASS', 'FAIL') or not state['execution'].get('job_count', True)
