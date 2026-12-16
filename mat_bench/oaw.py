@@ -22,9 +22,10 @@ class RemoteError(RuntimeError):
 
 
 class Client:
-    def __init__(self, target: Target, reader: Path | None):
+    def __init__(self, target: Target, reader: Path | None, *, run_id: str | None = None):
         self.target = target
         self.reader = reader
+        self.run_id = run_id
         self.deadline = None
 
     def call(self, *args: str, read=False) -> dict:
@@ -119,7 +120,8 @@ def attempt(client: Client, case: int, folder: Path) -> dict:
             args = ['--attach', str(cif)]
         provider = 'bench.compute' if case in (10, 11) else 'aliyun.acs-job'
         limit = 2 if case == 10 else int(5 <= case <= 11)
-        session = client.session('new', '--title', f'CORE-{case:03}-{nonce}', '--agent', t.agent,
+        title = f'CORE-{case:03}-{client.run_id or nonce}'
+        session = client.session('new', '--title', title, '--agent', t.agent,
                                  '--job-budget', provider, str(limit))
         sid = session['session_id']
         if session['conversation_id'] != t.chat or session['participant_ids'] != [t.agent]:
@@ -214,7 +216,7 @@ def serve_basic(client: Client, root: Path):
         raise ValueError('Operations runner requires a zero paid job budget')
     client.doctor()
     host, entry = get_host_context(t.host)
-    with httpx.Client(base_url=host, trust_env=False, timeout=15,
+    with httpx.Client(base_url=host, trust_env=False, timeout=150,
                       headers={'Authorization': 'Bearer ' + entry['token']}) as http:
         def send(**update):
             response = http.post('/hosting/benchmark/runner', json=update)
@@ -242,12 +244,15 @@ def serve_basic(client: Client, root: Path):
             def progress(state, stopped):
                 failed = [key for group in ('execution', 'outcome') for key, ok in state.get(group, {}).items()
                           if not ok]
-                results.append(dict(status=state['status'], duration_ms=state.get('duration_ms'),
+                results.append(dict(status=state['status'], session_id=state.get('session_id'), duration_ms=state.get('duration_ms'),
                                     failed=failed + state.get('missing', [])))
                 send(action='error' if stopped else 'progress', id=rid, results=results)
 
             try:
-                active = Client(t.model_copy(update={'timeout_seconds': claimed['timeout']}), client.reader)
+                target = t.model_copy(update={'timeout_seconds': claimed['timeout'],
+                                              'agent': str(UUID(claimed.get('agent', t.agent))),
+                                              'chat': str(UUID(claimed.get('chat', t.chat)))})
+                active = Client(target, client.reader, run_id=rid)
                 run_cases(active, root / rid, list(SUITES['basic']), 1, progress, proceed)
             except (RemoteError, ValueError, OSError, subprocess.TimeoutExpired):
                 send(action='error', id=rid, results=results)

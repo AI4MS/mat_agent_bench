@@ -47,6 +47,7 @@ def test_cli_uses_only_new_agent_attachments(target, tmp_path, monkeypatch):
         action = argv[2]
         session = dict(conversation_id='c', session_id='s')
         if action == 'new':
+            assert argv[argv.index('--title') + 1] == 'CORE-012-run-uuid'
             assert argv[argv.index('--job-budget') + 1:][:2] == ['aliyun.acs-job', '0']
             data = dict(session, participant_ids=['a'])
         elif action == 'send':
@@ -73,7 +74,7 @@ def test_cli_uses_only_new_agent_attachments(target, tmp_path, monkeypatch):
     content = b'INPUT_PARAMETERS\ncalculation scf\ndft_functional pbe\necutwfc 60\n'
     monkeypatch.setattr('subprocess.run', cli)
     save(tmp_path / 'run.json', {'repeat': 2, 'cases': [12]})
-    result = attempt(Client(target, None), 12, tmp_path / '012-0')
+    result = attempt(Client(target, None, run_id='run-uuid'), 12, tmp_path / '012-0')
     assert result['status'] == 'PASS', result
     assert report(tmp_path)['cases'] == {'CORE-012': ['PASS', 'NOT_RUN']}
 

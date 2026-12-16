@@ -68,9 +68,12 @@ in single-Gateway mode), and use a single workspace-bound PAT
 with all three scopes above. The service reports per-case status, elapsed time
 and failed checks; full evidence stays in `runs/<run UUID>`. Do not replay
 an interrupted claim. Check the remote sessions before any manual recovery.
-The Runner reports the pinned Agent and Conversation, accepts the configured
+The Runner reports its fallback Agent and Conversation, accepts an instance's
+Agent and Conversation within the same pinned profile and the configured
 timeout, and checks for pause/resume/termination before each task. In-flight
 turns finish before the next control check; termination preserves partial results.
+Operations sessions use `CORE-NNN-<run UUID>` titles and report the Session ID
+with each result so the Gateway can verify and archive the diagnostic trace.
 
 | Selector | Coverage |
 | --- | --- |
