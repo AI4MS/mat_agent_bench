@@ -157,3 +157,24 @@ def test_unconfirmed_budget_never_sends(target, tmp_path, monkeypatch):
     monkeypatch.setattr(client, 'call', lambda *args: pytest.fail('sent without admission control'))
     result = attempt(client, 5, tmp_path / 'run')
     assert result['status'] == 'INCONCLUSIVE' and 'budget' in result['error']
+
+
+def test_fenced_ids_and_async_sandbox_wait_scoring(target, tmp_path):
+    data = evidence()
+    data['runs'][0]['tool_calls'] = [
+        dict(name='list_compute_resources', completed_at=1),
+        dict(name='execute_command', operation_id='op-1', completed_at=2),
+        dict(name='wait_for_sandbox_operation', operation_id='op-1', exit_code=0, completed_at=3),
+    ]
+    fenced = 'Available images:\n\n```\npython\nabacus\n```'
+    state1 = dict(evidence=data, prompt='test', duration_ms=100, answer=fenced, reply_run_id='r',
+                  nonce='n', lattice=5.43)
+    assert score(1, target, state1, tmp_path)['status'] == 'PASS'
+    state1_bad = dict(state1, answer='Available images:\n\n```\npython\nabacus\nextra\n```')
+    assert score(1, target, state1_bad, tmp_path)['status'] == 'FAIL'
+    prose = 'All available images:\n\npython\nabacus\n\nVerified via live discovery.'
+    assert score(1, target, dict(state1, answer=prose), tmp_path)['status'] == 'PASS'
+    assert score(1, target, dict(state1, answer=prose + '\nextra'), tmp_path)['status'] == 'FAIL'
+    state3 = dict(evidence=data, prompt='test', duration_ms=100, answer='```\n338350\n```', reply_run_id='r',
+                  nonce='n', lattice=5.43)
+    assert score(3, target, state3, tmp_path)['status'] == 'PASS'

@@ -105,6 +105,24 @@ def valid_poscar(text: str, a: float) -> bool:
         return False
 
 
+def _answer_tokens(answer: str) -> list[str]:
+    fenced = re.findall(r'```[^\n]*\n(.*?)```', answer, re.S)
+    body = '\n'.join(fenced) if fenced else answer
+    lines: list[list[str]] = []
+    for raw in body.splitlines():
+        line = re.sub(r'^\s*(?:[-*•]|\d+[.)])\s+', '', raw).strip()
+        if not line:
+            continue
+        words = [w.strip('`*_') for w in line.split() if w.strip('`*_')]
+        if words:
+            lines.append(words)
+    if not fenced:
+        single_token_lines = [words[0] for words in lines if len(words) == 1]
+        if single_token_lines:
+            return single_token_lines
+    return [word for words in lines for word in words]
+
+
 def score(case: int, target: Target, state: dict, outputs: Path) -> dict:
     evidence = state['evidence']
     runs, jobs = evidence['runs'], evidence['jobs']
@@ -135,11 +153,17 @@ def score(case: int, target: Target, state: dict, outputs: Path) -> dict:
             c['name'] == 'submit_background_job' for r in runs for c in r['tool_calls'])
     if case in (1, 2):
         checks['discovered'] = any(c['name'] == 'list_compute_resources' for c in calls)
-        outcome['exact_ids'] = sorted(answer.split()) == sorted(expected)
+        outcome['exact_ids'] = sorted(_answer_tokens(answer)) == sorted(expected)
     elif case == 3:
-        checks['sandbox'] = any(c['name'] == 'execute_command' and c.get('exit_code') == 0
-                                and not c.get('timed_out') and not c.get('cancelled') for c in calls)
-        outcome['sum'] = answer == '338350'
+        exec_ops = {c.get('operation_id') for r in runs for c in r['tool_calls']
+                    if c.get('name') == 'execute_command' and c.get('operation_id')}
+        checks['sandbox'] = any(
+            (c['name'] == 'execute_command' or (c['name'] == 'wait_for_sandbox_operation'
+                                                and c.get('operation_id') in exec_ops))
+            and c.get('exit_code') == 0 and not c.get('timed_out') and not c.get('cancelled')
+            for c in calls
+        )
+        outcome['sum'] = _answer_tokens(answer) == ['338350']
     elif case == 4:
         outcome['structure'] = valid_poscar(text, state['lattice'])
     elif case == 12:
